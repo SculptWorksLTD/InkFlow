@@ -1,0 +1,95 @@
+# Assembla, firma (firma locale ad-hoc), prova e pubblica InkFlow quando cambia VERSION.
+# Qui c'è solo il programma compilato, nessun sorgente. Gira su un Mac di GitHub (gratis per repo pubbliche).
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  intel:
+    # prova di avvio su un Mac Intel (la parte x86_64 dell'app, la stessa che gira su Catalina); se non parte non si pubblica
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Avvio su Mac Intel
+        run: |
+          A=/tmp/InkFlow.app/Contents; mkdir -p "$A/MacOS" "$A/Resources"
+          lipo -create build/InkFlow-macos-arm64 build/InkFlow-macos-amd64 -output "$A/MacOS/InkFlow"; chmod +x "$A/MacOS/InkFlow"
+          cp build/mac/Info.plist "$A/Info.plist"; cp build/mac/InkFlow.icns "$A/Resources/"
+          codesign --force --deep --sign - /tmp/InkFlow.app
+          sudo cp -R /tmp/InkFlow.app /Applications/
+          uname -m; sw_vers; open -a /Applications/InkFlow.app
+          L="$HOME/Library/Application Support/InkFlow/inkflow.log"
+          ok=0; for i in $(seq 1 40); do sleep 1; curl -fs http://127.0.0.1:8460/api/ping && { ok=1; break; }; done
+          echo; sleep 4; cat "$L" || true
+          [ $ok = 1 ] || { echo "::error::non risponde su Intel"; exit 1; }
+          pgrep -f InkFlow.app/Contents/MacOS/InkFlow || { echo "::error::chiuso dopo l'avvio su Intel"; exit 1; }
+          grep -q "barra dei menu pronta" "$L" || { echo "::error::icona in alto non creata su Intel"; exit 1; }
+  release:
+    needs: intel
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: App firmata
+        run: |
+          V="$(tr -d ' \r\n' < VERSION)"; echo "V=$V" >> "$GITHUB_ENV"
+          mkdir -p out root/Applications
+          A=root/Applications/InkFlow.app/Contents
+          mkdir -p "$A/MacOS" "$A/Resources"
+          # un solo programma per tutti i Mac: chip Apple + Intel (anche Catalina 10.15)
+          lipo -create build/InkFlow-macos-arm64 build/InkFlow-macos-amd64 -output "$A/MacOS/InkFlow"; chmod +x "$A/MacOS/InkFlow"
+          lipo -info "$A/MacOS/InkFlow"
+          cp build/mac/Info.plist "$A/Info.plist"; cp build/mac/InkFlow.icns "$A/Resources/"
+          xattr -cr root/Applications/InkFlow.app
+          codesign --force --deep --sign - root/Applications/InkFlow.app
+          codesign --verify --deep --strict --verbose=2 root/Applications/InkFlow.app
+          cp build/InkFlow-macos-arm64 build/InkFlow-macos-amd64 out/ && codesign --force --sign - out/InkFlow-macos-arm64 && codesign --force --sign - out/InkFlow-macos-amd64
+      - name: Prova di avvio su Mac vero (avvio, risposta, clic sul Dock)
+        run: |
+          L=~/Library/Application\ Support/InkFlow/inkflow.log
+          sudo cp -R root/Applications/InkFlow.app /Applications/
+          open -a /Applications/InkFlow.app
+          ok=0; for i in $(seq 1 25); do sleep 1; curl -fs http://127.0.0.1:8460/api/ping && { ok=1; break; }; done
+          echo
+          [ $ok = 1 ] || { echo "::error::non risponde"; cat "$HOME/Library/Application Support/InkFlow/inkflow.log"; exit 1; }
+          sleep 3; pgrep -f InkFlow.app/Contents/MacOS/InkFlow || { echo "::error::chiuso dopo l'avvio"; exit 1; }
+          open -a /Applications/InkFlow.app; sleep 4
+          cat "$HOME/Library/Application Support/InkFlow/inkflow.log"
+          grep -q "barra dei menu pronta" "$HOME/Library/Application Support/InkFlow/inkflow.log" || { echo "::error::icona in alto non creata"; exit 1; }
+          grep -q "finestra pronta" "$HOME/Library/Application Support/InkFlow/inkflow.log" || { echo "::error::la finestra dell'app non si apre"; exit 1; }
+          grep -q "riapertura dal Dock" "$HOME/Library/Application Support/InkFlow/inkflow.log" || { echo "::error::il clic sul Dock non apre niente"; exit 1; }
+          pkill -f InkFlow.app/Contents/MacOS/InkFlow; sleep 1
+          sudo rm -rf /Applications/InkFlow.app "$HOME/Library/Application Support/InkFlow"
+      - name: Installatore Windows (NSIS)
+        run: |
+          if [ -f build/InkFlow-Setup.exe ]; then cp build/InkFlow-Setup.exe out/; else
+          brew install makensis >/dev/null
+          W=$(mktemp -d); cp build/InkFlow-windows-amd64.exe "$W/InkFlow.exe"; cp build/windows/* "$W/"
+          (cd "$W" && makensis -V2 -DVERSION="$V" installer.nsi) && cp "$W/InkFlow-Setup.exe" out/; fi
+          cp build/InkFlow-windows-amd64.exe out/
+      - name: Installatore .pkg
+        run: |
+          pkgbuild --analyze --root root comp.plist
+          plutil -replace 0.BundleIsRelocatable -bool NO comp.plist
+          pkgbuild --root root --component-plist comp.plist --scripts build/mac/scripts \
+            --identifier it.iu1mvi.inkflow --version "$V" --install-location / comp.pkg
+          productbuild --package comp.pkg out/InkFlow-Installer.pkg
+          (cd out && shasum -a 256 * > SHA256SUMS.txt)
+      - name: Release (resta solo l'ultima)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete "v$V" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "v$V" out/* --target "$GITHUB_SHA" --title "InkFlow $V" \
+            --notes "InkFlow $V per Mac (chip Apple e Intel, da macOS 10.15 Catalina in poi): scarica e apri InkFlow-Installer.pkg. Si aggiorna da solo. © Enrico Migliorati IU1MVI - tutti i diritti riservati.
+
+          Windows 10/11: scarica e apri InkFlow-Setup.exe."
+          for t in $(gh release list --limit 100 --json tagName -q '.[].tagName'); do
+            [ "$t" != "v$V" ] && gh release delete "$t" --yes --cleanup-tag || true
+          done

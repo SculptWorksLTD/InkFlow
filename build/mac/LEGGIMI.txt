@@ -1,0 +1,12 @@
+INKFLOW per Mac (chip Apple e Intel, da macOS 10.15 Catalina in poi)
+Gestionale per studi di tatuaggio e piercing
+(c) Enrico Migliorati - tutti i diritti riservati
+
+1. Doppio clic su InkFlow-Installer.pkg e segui l'installazione.
+   La prima volta il Mac puo' dire che non puo' verificarlo: Impostazioni di Sistema
+   -> Privacy e sicurezza -> in fondo "Apri comunque", poi di nuovo doppio clic.
+2. Finita l'installazione si apre la finestra di InkFlow.
+
+Chiudere la finestra non spegne InkFlow: resta l'icona in alto vicino all'orologio.
+Per uscire davvero: Cmd+Q. Si aggiorna da solo.
+Documenti creati: cartella Documenti/InkFlow.

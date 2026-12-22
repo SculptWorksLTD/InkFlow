@@ -1,0 +1,7 @@
+INKFLOW per Windows 10 e 11 - Gestionale per studi di tatuaggio e piercing
+(c) Enrico Migliorati - tutti i diritti riservati
+
+Doppio clic su InkFlow-Setup.exe. Se compare "PC protetto da Windows":
+Ulteriori informazioni -> Esegui comunque. Si aggiorna da solo.
+Chiudere la finestra chiude il programma.
+Documenti creati: cartella Documenti\InkFlow.

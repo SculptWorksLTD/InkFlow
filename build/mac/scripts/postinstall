@@ -1,0 +1,24 @@
+#!/bin/bash
+# InkFlow installato in /Applicazioni: niente blocchi, avvio automatico, apertura
+APP="/Applications/InkFlow.app"
+xattr -dr com.apple.quarantine "$APP" 2>/dev/null
+U=$(stat -f%Su /dev/console)
+[ -z "$U" ] || [ "$U" = "root" ] && exit 0
+UID_=$(id -u "$U")
+chown -R "$U":staff "$APP"   # l'app è dell'utente: così può aggiornarsi da sola
+H=$(dscl . -read "/Users/$U" NFSHomeDirectory | awk '{print $2}')
+LA="$H/Library/LaunchAgents/it.iu1mvi.inkflow.plist"
+mkdir -p "$H/Library/LaunchAgents"
+cat > "$LA" <<PL
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>it.iu1mvi.inkflow</string>
+<key>ProgramArguments</key><array><string>$APP/Contents/MacOS/InkFlow</string><string>--silent</string></array>
+<key>RunAtLoad</key><true/>
+<key>KeepAlive</key><false/>
+</dict></plist>
+PL
+chown "$U" "$LA" "$H/Library/LaunchAgents"
+launchctl asuser "$UID_" sudo -u "$U" open "$APP"
+exit 0
