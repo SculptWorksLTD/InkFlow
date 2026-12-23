@@ -31,8 +31,25 @@ jobs:
           [ $ok = 1 ] || { echo "::error::non risponde su Intel"; exit 1; }
           pgrep -f InkFlow.app/Contents/MacOS/InkFlow || { echo "::error::chiuso dopo l'avvio su Intel"; exit 1; }
           grep -q "barra dei menu pronta" "$L" || { echo "::error::icona in alto non creata su Intel"; exit 1; }
+  windows:
+    # installazione e avvio su un Windows vero: se la finestra non si apre non si pubblica
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installa e avvia su Windows
+        shell: pwsh
+        run: |
+          Start-Process -FilePath build/InkFlow-Setup.exe -ArgumentList '/S'
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; try { if ((Invoke-WebRequest http://127.0.0.1:8460/api/ping -UseBasicParsing).StatusCode -eq 200) { $ok = $true; break } } catch {} }
+          Start-Sleep 8
+          $l = Get-Content "$env:APPDATA/InkFlow/inkflow.log" -Raw; Write-Output $l
+          if (-not $ok) { Write-Output '::error::non risponde su Windows'; exit 1 }
+          if ($l -notmatch 'finestra pronta') { Write-Output '::error::la finestra non si apre su Windows'; exit 1 }
+          if (-not (Get-Process InkFlow -ErrorAction SilentlyContinue)) { Write-Output '::error::chiuso dopo l avvio su Windows'; exit 1 }
+          if (-not (Test-Path "$env:LOCALAPPDATA/Programs/InkFlow/InkFlow.exe")) { Write-Output '::error::non installato'; exit 1 }
   release:
-    needs: intel
+    needs: [intel, windows]
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
